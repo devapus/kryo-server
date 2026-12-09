@@ -64,6 +64,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The generated Prisma Client (apps/api/src/generated/) is git-ignored,
+      # so a fresh checkout has no client until this runs. Typecheck, unit
+      # tests and the build all import it, so generate before any of them.
+      - name: Generate Prisma Client
+        working-directory: apps/api
+        run: pnpm prisma:generate
+
       - name: Check formatting
         run: pnpm format:check
 
