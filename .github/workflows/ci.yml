@@ -1,0 +1,92 @@
+name: CI
+
+# Kyro continuous integration (spec §26.3, plan §7.5).
+# Runs on every pull request and every push to main. A red CI blocks merge.
+# Service containers provide PostgreSQL 16 and Redis 7 so the pipeline does
+# not depend on any particular developer machine's local setup.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    name: Install, check, test and build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: kyro
+          POSTGRES_USER: kyro
+          POSTGRES_PASSWORD: kyro
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kyro -d kyro"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://kyro:kyro@localhost:5432/kyro?schema=public
+      REDIS_URL: redis://localhost:6379
+      CORS_ORIGINS: http://localhost:3000
+      JWT_ACCESS_SECRET: ci-access-secret-for-tests-only
+      JWT_REFRESH_SECRET: ci-refresh-secret-for-tests-only
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Set up pnpm 12
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Validate migrations
+        working-directory: apps/api
+        run: |
+          pnpm prisma:generate
+          pnpm prisma migrate diff --from-migrations --to-schema-datamodel prisma/schema.prisma --shadow-database-url "$DATABASE_URL" --exit-code
+          pnpm prisma migrate deploy
+
+      - name: Integration tests (API)
+        working-directory: apps/api
+        run: pnpm test:e2e
+
+      - name: Build API
+        working-directory: apps/api
+        run: pnpm build

@@ -1,0 +1,52 @@
+# Kyro local infrastructure (Docker Compose).
+#
+# Canonical local setup (spec §26.2): PostgreSQL 16 + Redis 7.
+# Both services bind to localhost only — never expose the database or Redis
+# to the network in development.
+#
+# Start:  docker compose -f infrastructure/docker/docker-compose.yml up -d
+# Stop:   docker compose -f infrastructure/docker/docker-compose.yml down
+# Status: docker compose -f infrastructure/docker/docker-compose.yml ps
+#
+# Note (8 Dec 2026): Docker is not installed on the build machine, so M0 was
+# verified against the same versions installed natively via apt
+# (postgresql 16.16, redis-server 7.0.15). Compose remains the documented
+# canonical path and is what CI uses.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kyro-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kyro
+      POSTGRES_USER: kyro
+      POSTGRES_PASSWORD: kyro
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - kyro-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U kyro -d kyro']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: kyro-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - '127.0.0.1:6379:6379'
+    volumes:
+      - kyro-redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  kyro-postgres-data:
+  kyro-redis-data:

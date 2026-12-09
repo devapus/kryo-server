@@ -1,0 +1,285 @@
+// Prisma schema — Kyro M0 foundation.
+//
+// Scope (implementation plan §4, M0 decision): Identity, Social Graph and
+// Trust/Audit foundations ONLY. Loops/Weave, Posts, Media, Spaces, Messaging,
+// Notifications and Analytics tables are defined in the plan's domain map
+// (§4.3–§4.10) but their migrations land with M1–M3, each milestone adding
+// its own migration. Creating tables with no code behind them would violate
+// the no-placeholder rule, so this file is organised by domain and grows
+// mechanically, one domain per milestone.
+//
+// Conventions (spec Part 14.11): UUID primary keys, UTC timestamps,
+// foreign keys enforced, indexes on every foreign key and filtered column,
+// cursor pagination on (createdAt, id), soft delete only where justified.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Identity
+// ---------------------------------------------------------------------------
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+/// Roles for strict role-based authorisation on admin endpoints (spec §15.10).
+/// M1 defines how roles are assigned: only by an existing admin, via a
+/// documented procedure. No user is an admin by default.
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+model User {
+  id              String    @id @default(uuid())
+  // Stored lowercased by the Auth service (M1); the unique index therefore
+  // enforces case-insensitive uniqueness without a citext extension.
+  email           String    @unique
+  passwordHash    String
+  emailVerifiedAt DateTime?
+  phone           String?
+  phoneVerifiedAt DateTime?
+  status          UserStatus @default(ACTIVE)
+  role            UserRole   @default(USER)
+  deletedAt       DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  profile         Profile?
+  sessions        UserSession[]
+  preferences     UserPreference?
+  interests       UserInterest[]
+  privacySettings UserPrivacySetting?
+  auditLogEntries AuditLog[]        @relation("AuditActor")
+
+  // Social graph relations (see below).
+  following       Follow[]           @relation("FollowFollower")
+  followers       Follow[]           @relation("FollowFollowing")
+  followRequestsSent     FollowRequest[] @relation("FollowRequestRequester")
+  followRequestsReceived FollowRequest[] @relation("FollowRequestTarget")
+  blocksInitiated Block[]            @relation("BlockBlocker")
+  blocksReceived  Block[]            @relation("BlockBlocked")
+  mutesInitiated  Mute[]             @relation("MuteMuter")
+  mutesReceived   Mute[]             @relation("MuteMuted")
+
+  @@index([status])
+  @@map("users")
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  FOLLOWERS
+  PRIVATE
+}
+
+model Profile {
+  id           String            @id @default(uuid())
+  userId       String            @unique
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Stored lowercased by the Users service (M1); username rules live in
+  // packages/validation (decision D-05, provisional).
+  username     String            @unique
+  displayName  String
+  bio          String?
+  // MediaAsset reference; the foreign key lands with the Media domain in M1.
+  avatarMediaId String?
+  location     String?
+  website      String?
+  visibility   ProfileVisibility @default(PUBLIC)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([username])
+  @@map("profiles")
+}
+
+model UserSession {
+  id               String    @id @default(uuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Refresh tokens are stored hashed, never in plaintext (spec §17.1).
+  // Rotation and revocation land with the Auth module in M1.
+  refreshTokenHash String
+  deviceLabel      String?
+  ipAddress        String?
+  userAgent        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([userId, expiresAt])
+  @@map("user_sessions")
+}
+
+enum ThemePreference {
+  SYSTEM
+  DARK
+  LIGHT
+}
+
+model UserPreference {
+  id            String         @id @default(uuid())
+  userId        String         @unique
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  locale        String         @default("en")
+  timezone      String         @default("UTC")
+  theme         ThemePreference @default(SYSTEM)
+  reducedMotion Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@map("user_preferences")
+}
+
+/// Configurable interest categories (spec §2.3). Categories are data, not
+/// hardcoded enums: the nine initial categories are seeded, and an admin
+/// surface can edit them later. See decision D-15.
+model InterestCategory {
+  id        String   @id @default(uuid())
+  slug      String   @unique
+  name      String
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  interests UserInterest[]
+
+  @@map("interest_categories")
+}
+
+model UserInterest {
+  id         String           @id @default(uuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId String
+  category   InterestCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  weight     Int              @default(1)
+  createdAt  DateTime         @default(now())
+
+  @@unique([userId, categoryId])
+  @@index([categoryId])
+  @@map("user_interests")
+}
+
+enum MessagePermission {
+  EVERYONE
+  FOLLOWING
+  NONE
+}
+
+model UserPrivacySetting {
+  id                  String            @id @default(uuid())
+  userId              String            @unique
+  user                User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messagePermission   MessagePermission @default(EVERYONE)
+  allowFollowRequests Boolean           @default(true)
+  showOnlineStatus    Boolean           @default(true)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  @@map("user_privacy_settings")
+}
+
+// ---------------------------------------------------------------------------
+// Social graph
+// ---------------------------------------------------------------------------
+
+model Follow {
+  id          String   @id @default(uuid())
+  followerId  String
+  follower    User     @relation("FollowFollower", fields: [followerId], references: [id], onDelete: Cascade)
+  followingId String
+  following   User     @relation("FollowFollowing", fields: [followingId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  // Self-follow is rejected at the service layer (M1) and by the check
+  // constraint added in the migration; a row can never reference itself.
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+  @@map("follows")
+}
+
+enum FollowRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+model FollowRequest {
+  id          String              @id @default(uuid())
+  requesterId String
+  requester   User                @relation("FollowRequestRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  targetId    String
+  target      User                @relation("FollowRequestTarget", fields: [targetId], references: [id], onDelete: Cascade)
+  status      FollowRequestStatus @default(PENDING)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@unique([requesterId, targetId])
+  @@index([targetId, status])
+  @@map("follow_requests")
+}
+
+model Block {
+  id        String   @id @default(uuid())
+  blockerId String
+  blocker   User     @relation("BlockBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String
+  blocked   User     @relation("BlockBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+model Mute {
+  id        String   @id @default(uuid())
+  muterId   String
+  muter     User     @relation("MuteMuter", fields: [muterId], references: [id], onDelete: Cascade)
+  mutedId   String
+  muted     User     @relation("MuteMuted", fields: [mutedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([muterId, mutedId])
+  @@index([mutedId])
+  @@map("mutes")
+}
+
+// ---------------------------------------------------------------------------
+// Trust and safety — audit foundation
+// ---------------------------------------------------------------------------
+
+/// Append-only audit trail (spec §14.9). Rows are never updated or deleted
+/// by application code; retention and archival are an operational decision
+/// recorded in docs/DATABASE.md. Reports, moderation actions, appeals and
+/// user restrictions land with the Moderation domain in M1/M4.
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String
+  // Genuinely flexible metadata only; never secrets or message content.
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

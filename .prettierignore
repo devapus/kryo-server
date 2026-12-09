@@ -1,0 +1,6 @@
+# pnpm 12's lockfile layout is not Prettier-stable; exclude it from formatting.
+pnpm-lock.yaml
+
+# Scaffold agent-skill trees are third-party instruction files, kept byte-identical.
+.claude/
+.agents/

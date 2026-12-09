@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "@kyro/types": "workspace:*"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "main": "./src/index.ts",
+  "name": "@kyro/contracts",
+  "private": true,
+  "types": "./src/index.ts",
+  "version": "0.1.0"
+}

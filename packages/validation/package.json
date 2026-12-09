@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "main": "./src/index.ts",
+  "name": "@kyro/validation",
+  "private": true,
+  "types": "./src/index.ts",
+  "version": "0.1.0"
+}

@@ -1,132 +1,133 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Kyro — Backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+**Make something happen.**
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Kyro is a participation-first social network where people connect, express
+themselves, discover ideas and create things together. Its signature feature
+is **Kyro Loops** — living collaborative experiences that evolve through
+connected contributions (the **Weave** engine) — alongside a familiar social
+feed, discovery, Spaces, inbox and identity.
 
-## Description
+This repository (`devapus/kryo-server`) holds the **backend only**: the
+NestJS/Fastify API, the Prisma schema and migrations, backend infrastructure
+(Docker Compose, backup scripts), shared packages that define the API
+contract, backend docs and backend CI. The mobile app lives in a separate
+repository (`devapus/kyro-mobile`, confirmed by the founder).
+See
+`docs/DECISIONS/ADR-002-monorepo-location.md` and
+`docs/DECISIONS/ADR-008-shared-package-home.md`. Agent skills from the
+original scaffold (`.claude/skills`, `.agents/skills`) are kept at the repo
+root.
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+> Status: **M0 — product and engineering foundation, verified.** The API,
+> database foundations, shared packages, CI and documentation are in place
+> and verified against real PostgreSQL and Redis (see
+> `docs/M0-VERIFICATION.md`). No product features (registration, posts,
+> Loops) exist yet; those land in M1–M3. See `docs/ROADMAP.md`.
 
-## Project setup
+## Repository layout
 
-```bash
-$ pnpm install
+```
+kyro-server/
+├── apps/
+│   └── api/            # NestJS 12 + Fastify + TypeScript (modular monolith)
+├── packages/
+│   ├── types/          # Shared TypeScript types (wire contract)
+│   ├── validation/     # Shared Zod schemas (client + server parity)
+│   ├── contracts/      # API endpoint catalogue + drift check
+│   └── config/         # Shared ESLint, Prettier, TypeScript base config
+├── infrastructure/
+│   ├── docker/         # docker-compose.yml — PostgreSQL 16 + Redis 7
+│   └── database/       # Backup / restore scripts and runbook
+├── docs/               # Product, architecture, API, database, decisions
+└── .github/workflows/  # CI (backend jobs only)
 ```
 
-## Compile and run the project
+## Stack
+
+| Layer          | Technology                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| Backend        | Node.js 24, NestJS 12, Fastify, TypeScript strict                                          |
+| Database       | PostgreSQL 16 + Prisma 7                                                                   |
+| Cache / queues | Redis 7, ioredis, BullMQ                                                                   |
+| Media          | S3-compatible storage + CDN (provider decision pending — see `docs/DECISIONS/`)            |
+| Tooling        | pnpm 12 workspaces, Turborepo, ESLint (flat), Prettier, Vitest + Supertest, GitHub Actions |
+
+## Quickstart
 
 ```bash
-# development
-$ pnpm run start
+# 1. Prerequisites: Node >= 22, pnpm 12
+node --version
+npm install -g pnpm@12
 
-# watch mode
-$ pnpm run start:dev
+# 2. Clone and install
+git clone https://github.com/devapus/kryo-server.git
+cd kryo-server
+cp .env.example .env        # fill in local values; never commit .env
+pnpm install
 
-# production mode
-$ pnpm run start:prod
+# 3. Services (canonical path — requires Docker)
+docker compose -f infrastructure/docker/docker-compose.yml up -d
+
+#    Without Docker (verified path on the M0 build machine):
+#    sudo apt-get install -y postgresql redis-server
+#    sudo service postgresql start
+#    redis-server /etc/redis/redis.conf --daemonize yes
+#    (PostgreSQL/Redis installed via apt do not auto-start on this VM;
+#    start them manually after a reboot or VM replacement.)
+
+# 4. Database
+pnpm --filter @kyro/api prisma:generate
+pnpm --filter @kyro/api prisma:migrate   # prisma migrate dev
+pnpm --filter @kyro/api prisma:seed      # development seed only
+
+# 5. Run
+pnpm dev                                   # API (development mode)
+curl localhost:3000/health                 # {"data":{"status":"ok",...}}
+curl localhost:3000/health/ready           # 200 when Postgres + Redis are up
 ```
 
-## Run tests
+## Checks
 
 ```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
+pnpm format:check    # Prettier
+pnpm lint            # ESLint
+pnpm typecheck       # TypeScript strict, all workspaces
+pnpm test            # Vitest unit tests (API + shared packages)
+pnpm --filter @kyro/api test:e2e   # Supertest integration tests (needs Postgres + Redis)
+pnpm build           # Turbo build of every workspace
 ```
 
-## Deployment
+## API
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+- Base path: `/api/v1` (M0 exposes only the info endpoint; product endpoints land per milestone)
+- Health: `GET /health` (liveness), `GET /health/ready` (readiness — 503 when a dependency is down)
+- Docs: Swagger UI at `http://localhost:3000/docs`
+- Every response uses the envelope `{ data, meta }` on success and
+  `{ error: { code, message, details?, requestId } }` on failure. See `docs/API.md`.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+## Documentation
 
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
+- `docs/PRODUCT.md` / `docs/PRD.md` — what Kyro is and what it must do
+- `docs/ARCHITECTURE.md` — module boundaries and dependency map
+- `docs/DATABASE.md` — domain map, Prisma conventions, backup/restore
+- `docs/API.md` — envelope, errors, pagination, endpoints
+- `docs/LOOPS.md` / `docs/WEAVE.md` — the signature feature and its engine
+- `docs/SECURITY.md` / `docs/MODERATION.md` — principles and pipeline
+- `docs/DESIGN_SYSTEM.md` — tokens and component rules (tokens now live in the mobile repository; see the note at the top of that file)
+- `docs/ROADMAP.md` — milestones M0–M5
+- `docs/DECISIONS/` — architecture decision records (ADRs)
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+## Rules that govern this codebase
 
-## Observability
+1. One milestone at a time; a feature is complete only with real business logic, persistence, permissions, error handling and tests.
+2. No placeholder endpoints and no mock data presented as production functionality.
+3. Business logic lives in services, not controllers. All input is validated.
+4. Cursor pagination for feeds and large collections; no unbounded queries.
+5. Loops are never simplified into posts-with-comments or a single JSON document.
+6. Never commit secrets. Never log passwords, tokens or message content.
+7. See `CONTRIBUTING.md` for the workflow.
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+## Licence
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
-```
-
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
-
-Or do it by hand:
-
-```bash
-$ pnpm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+MIT — see `LICENSE`. (Licence decided by the founder 2026-12-08; see decision D-03 in the implementation plan.)
