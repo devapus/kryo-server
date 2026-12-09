@@ -42,6 +42,7 @@ jobs:
     env:
       NODE_ENV: test
       DATABASE_URL: postgresql://kyro:kyro@localhost:5432/kyro?schema=public
+      SHADOW_DATABASE_URL: postgresql://kyro:kyro@localhost:5432/kyro_shadow?schema=public
       REDIS_URL: redis://localhost:6379
       CORS_ORIGINS: http://localhost:3000
       JWT_ACCESS_SECRET: ci-access-secret-for-tests-only
@@ -86,8 +87,12 @@ jobs:
       - name: Validate migrations
         working-directory: apps/api
         run: |
+          # Prisma 7 does not create the shadow database for `migrate diff`;
+          # it must already exist. Strip the ?schema=public query, which
+          # psql rejects as an invalid URI parameter.
+          psql "${DATABASE_URL%%\?*}" -c "CREATE DATABASE kyro_shadow;"
           pnpm prisma:generate
-          pnpm prisma migrate diff --from-migrations --to-schema-datamodel prisma/schema.prisma --shadow-database-url "$DATABASE_URL" --exit-code
+          pnpm prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code
           pnpm prisma migrate deploy
 
       - name: Integration tests (API)

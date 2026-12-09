@@ -15,5 +15,10 @@ export default defineConfig({
   },
   datasource: {
     url: env('DATABASE_URL'),
+    // Shadow database, used only by `prisma migrate diff --from-migrations`
+    // (the CI "Validate migrations" step and local validation). Optional on
+    // purpose: every other Prisma command works without it, and the diff
+    // command fails with a clear error when it is missing.
+    ...(process.env.SHADOW_DATABASE_URL ? { shadowDatabaseUrl: env('SHADOW_DATABASE_URL') } : {}),
   },
 });
